@@ -389,22 +389,24 @@ const loadFromStorage = () => {
   try {
     const data = localStorage.getItem(STORAGE_KEY);
     return data ? JSON.parse(data) : null;
-  } catch (e) { return null; }
+  } catch (e) { console.warn('Failed to load events from storage:', e); return null; }
 };
 
 const saveToStorage = (events) => {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(events)); } catch (e) {}
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(events)); }
+  catch (e) { console.warn('Failed to save events to storage:', e); }
 };
 
 const loadMembersFromStorage = () => {
   try {
     const data = localStorage.getItem(MEMBERS_STORAGE_KEY);
     return data ? JSON.parse(data) : null;
-  } catch (e) { return null; }
+  } catch (e) { console.warn('Failed to load members from storage:', e); return null; }
 };
 
 const saveMembersToStorage = (members) => {
-  try { localStorage.setItem(MEMBERS_STORAGE_KEY, JSON.stringify(members)); } catch (e) {}
+  try { localStorage.setItem(MEMBERS_STORAGE_KEY, JSON.stringify(members)); }
+  catch (e) { console.warn('Failed to save members to storage:', e); }
 };
 
 // Calendar Feeds Storage
@@ -415,22 +417,24 @@ const loadFeedsFromStorage = () => {
   try {
     const data = localStorage.getItem(FEEDS_STORAGE_KEY);
     return data ? JSON.parse(data) : [];
-  } catch (e) { return []; }
+  } catch (e) { console.warn('Failed to load feeds from storage:', e); return []; }
 };
 
 const saveFeedsToStorage = (feeds) => {
-  try { localStorage.setItem(FEEDS_STORAGE_KEY, JSON.stringify(feeds)); } catch (e) {}
+  try { localStorage.setItem(FEEDS_STORAGE_KEY, JSON.stringify(feeds)); }
+  catch (e) { console.warn('Failed to save feeds to storage:', e); }
 };
 
 const loadSyncedEventsFromStorage = () => {
   try {
     const data = localStorage.getItem(SYNCED_EVENTS_STORAGE_KEY);
     return data ? JSON.parse(data) : [];
-  } catch (e) { return []; }
+  } catch (e) { console.warn('Failed to load synced events from storage:', e); return []; }
 };
 
 const saveSyncedEventsToStorage = (events) => {
-  try { localStorage.setItem(SYNCED_EVENTS_STORAGE_KEY, JSON.stringify(events)); } catch (e) {}
+  try { localStorage.setItem(SYNCED_EVENTS_STORAGE_KEY, JSON.stringify(events)); }
+  catch (e) { console.warn('Failed to save synced events to storage:', e); }
 };
 
 // iCal Parser Utility
@@ -442,11 +446,12 @@ const parseICalFeed = (icalText) => {
 
     return vevents.map(vevent => {
       const event = new ICAL.Event(vevent);
+      const sanitize = (str, maxLen) => (str || '').slice(0, maxLen);
       return {
-        uid: event.uid,
-        summary: event.summary || 'Untitled Event',
-        description: event.description || '',
-        location: event.location || null,
+        uid: sanitize(event.uid, 256),
+        summary: sanitize(event.summary, 200) || 'Untitled Event',
+        description: sanitize(event.description, 1000),
+        location: event.location ? sanitize(event.location, 200) : null,
         startDate: event.startDate?.toJSDate()?.toISOString() || null,
         endDate: event.endDate?.toJSDate()?.toISOString() || null,
         isAllDay: event.startDate?.isDate || false,
@@ -1244,7 +1249,7 @@ const AddEventDialog = ({ onClose, onAdd, selectedDate, familyMembers, defaultSt
     const endDate = new Date(`${date}T${isAllDay ? '23:59' : endTime}`);
     
     onAdd({
-      id: Date.now(),
+      id: crypto.randomUUID(),
       title: title.trim(),
       description,
       assignees: assignees.length ? assignees : (familyMembers[0]?.id ? [familyMembers[0].id] : []),
@@ -1301,6 +1306,7 @@ const AddEventDialog = ({ onClose, onAdd, selectedDate, familyMembers, defaultSt
               onFocus={() => setShowSuggestions(true)}
               onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
               placeholder='e.g., "Soccer practice"'
+              maxLength={200}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
               autoFocus
             />
@@ -1329,6 +1335,7 @@ const AddEventDialog = ({ onClose, onAdd, selectedDate, familyMembers, defaultSt
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               rows={2}
+              maxLength={1000}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
             />
           </div>
@@ -1601,7 +1608,7 @@ const SettingsDialog = ({ onClose, familyMembers, onUpdateMembers, onRemoveMembe
     if (!newMemberName.trim()) return;
     
     const newMember = {
-      id: newMemberName.toLowerCase().replace(/\s+/g, '-') + '-' + Date.now(),
+      id: newMemberName.toLowerCase().replace(/\s+/g, '-') + '-' + crypto.randomUUID(),
       name: newMemberName.trim(),
       color: selectedColor.color,
       lightColor: selectedColor.lightColor,
@@ -1662,10 +1669,23 @@ const SettingsDialog = ({ onClose, familyMembers, onUpdateMembers, onRemoveMembe
   const handleAddFeed = () => {
     if (!newFeedName.trim() || !newFeedUrl.trim()) return;
 
+    // Validate URL format and restrict to HTTPS
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(newFeedUrl.trim());
+    } catch {
+      alert('Please enter a valid URL.');
+      return;
+    }
+    if (parsedUrl.protocol !== 'https:') {
+      alert('Only HTTPS URLs are supported for calendar feeds.');
+      return;
+    }
+
     const newFeed = {
-      id: `feed-${Date.now()}`,
-      name: newFeedName.trim(),
-      url: newFeedUrl.trim(),
+      id: `feed-${crypto.randomUUID()}`,
+      name: newFeedName.trim().slice(0, 100),
+      url: newFeedUrl.trim().slice(0, 2000),
       assignees: newFeedAssignees.length > 0 ? newFeedAssignees : [familyMembers[0]?.id].filter(Boolean),
       enabled: true,
       lastSync: null,
@@ -1809,6 +1829,7 @@ const SettingsDialog = ({ onClose, familyMembers, onUpdateMembers, onRemoveMembe
                               if (e.key === 'Enter') handleSaveEdit(member.id);
                               if (e.key === 'Escape') handleCancelEdit();
                             }}
+                            maxLength={50}
                             className="flex-1 min-w-0 px-2 py-1 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm"
                             autoFocus
                           />
@@ -1938,6 +1959,7 @@ const SettingsDialog = ({ onClose, familyMembers, onUpdateMembers, onRemoveMembe
                     value={newMemberName}
                     onChange={(e) => setNewMemberName(e.target.value)}
                     placeholder="Enter name"
+                    maxLength={50}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                   />
                 </div>
@@ -2039,6 +2061,7 @@ const SettingsDialog = ({ onClose, familyMembers, onUpdateMembers, onRemoveMembe
                           value={editingFeed?.name || ''}
                           onChange={(e) => setEditingFeed({ ...editingFeed, name: e.target.value })}
                           placeholder="Feed name"
+                          maxLength={100}
                           className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm"
                         />
                         <input
@@ -2046,6 +2069,7 @@ const SettingsDialog = ({ onClose, familyMembers, onUpdateMembers, onRemoveMembe
                           value={editingFeed?.url || ''}
                           onChange={(e) => setEditingFeed({ ...editingFeed, url: e.target.value })}
                           placeholder="iCal URL"
+                          maxLength={2000}
                           className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm"
                         />
                         <div>
@@ -2192,6 +2216,7 @@ const SettingsDialog = ({ onClose, familyMembers, onUpdateMembers, onRemoveMembe
                     value={newFeedName}
                     onChange={(e) => setNewFeedName(e.target.value)}
                     placeholder="e.g., Work Calendar"
+                    maxLength={100}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                   />
                 </div>
@@ -2203,10 +2228,14 @@ const SettingsDialog = ({ onClose, familyMembers, onUpdateMembers, onRemoveMembe
                     value={newFeedUrl}
                     onChange={(e) => setNewFeedUrl(e.target.value)}
                     placeholder="https://calendar.google.com/..."
+                    maxLength={2000}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                   />
                   <p className="text-xs text-gray-500 mt-1">
-                    Find iCal URLs in your calendar settings (Google, Apple, Outlook)
+                    Find iCal URLs in your calendar settings (Google, Apple, Outlook).
+                    Feed URLs are routed through a third-party proxy (corsproxy.io) to
+                    handle cross-origin requests. Avoid using URLs that contain private
+                    access tokens if this is a concern.
                   </p>
                 </div>
 
