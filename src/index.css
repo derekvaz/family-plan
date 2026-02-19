@@ -32,3 +32,38 @@ html {
 ::-webkit-scrollbar-thumb:hover {
   background: #a1a1a1;
 }
+
+/* ── Calendar item animations ── */
+
+/* Drop-in plop: event squashes in from above with a cartoony bounce */
+@keyframes event-drop-in {
+  0%   { transform: translateY(-36px) scaleY(0.5) scaleX(1.25); opacity: 0; }
+  50%  { transform: translateY(6px)  scaleY(1.12) scaleX(0.92); opacity: 1; }
+  70%  { transform: translateY(-3px) scaleY(0.94) scaleX(1.04); }
+  85%  { transform: translateY(2px)  scaleY(1.03) scaleX(0.98); }
+  100% { transform: translateY(0)    scaleY(1)    scaleX(1);    }
+}
+
+.event-drop-in {
+  animation: event-drop-in 0.45s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  transform-origin: top center;
+}
+
+/* Drop-off: completed chore pops up then falls away */
+@keyframes event-drop-off {
+  0%   { transform: translateY(0)    scaleY(1)    rotate(0deg);  opacity: 1; }
+  18%  { transform: translateY(-10px) scaleY(1.1) rotate(-3deg); opacity: 1; }
+  100% { transform: translateY(80px) scaleY(0.4)  rotate(4deg);  opacity: 0; }
+}
+
+.event-drop-off {
+  animation: event-drop-off 0.4s cubic-bezier(0.55, 0, 1, 0.45) forwards;
+  transform-origin: top center;
+  pointer-events: none;
+}
+
+/* Confetti particles */
+@keyframes confetti-burst {
+  0%   { transform: translate(0, 0) rotate(0deg);   opacity: 1; }
+  100% { transform: translate(var(--tx), var(--ty)) rotate(var(--rot)); opacity: 0; }
+}

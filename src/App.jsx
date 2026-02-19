@@ -502,8 +502,61 @@ const syncFeed = async (feed) => {
   }
 };
 
+// Confetti Overlay Component
+const CONFETTI_COLORS = ['#FFD700', '#FF6B6B', '#4ECDC4', '#45B7D1', '#96CEB4', '#FFEAA7', '#DDA0DD', '#FF69B4', '#90EE90', '#FFA500'];
+
+const ConfettiOverlay = ({ onDone }) => {
+  const particles = useMemo(() => {
+    return Array.from({ length: 40 }, (_, i) => {
+      const angle = (i / 40) * Math.PI * 2 + (Math.random() - 0.5) * 0.6;
+      const speed = 100 + Math.random() * 200;
+      return {
+        id: i,
+        x: 35 + Math.random() * 30,
+        y: 25 + Math.random() * 35,
+        tx: Math.cos(angle) * speed,
+        ty: Math.sin(angle) * speed + 80,
+        rot: (Math.random() - 0.5) * 900,
+        delay: Math.random() * 0.18,
+        duration: 0.55 + Math.random() * 0.55,
+        color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+        size: 7 + Math.random() * 9,
+        isCircle: Math.random() > 0.45,
+      };
+    });
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(onDone, 1800);
+    return () => clearTimeout(timer);
+  }, [onDone]);
+
+  return (
+    <div className="fixed inset-0 pointer-events-none overflow-hidden" style={{ zIndex: 300 }}>
+      {particles.map(p => (
+        <div
+          key={p.id}
+          style={{
+            position: 'absolute',
+            left: `${p.x}%`,
+            top: `${p.y}%`,
+            width: p.size,
+            height: p.isCircle ? p.size : p.size * 0.45,
+            backgroundColor: p.color,
+            borderRadius: p.isCircle ? '50%' : '2px',
+            animation: `confetti-burst ${p.duration}s ${p.delay}s ease-out forwards`,
+            '--tx': `${p.tx}px`,
+            '--ty': `${p.ty}px`,
+            '--rot': `${p.rot}deg`,
+          }}
+        />
+      ))}
+    </div>
+  );
+};
+
 // Event Card Component
-const EventCard = ({ event, onClick, style, familyMembers }) => {
+const EventCard = ({ event, onClick, style, familyMembers, isNew, isCelebrating, onAnimationComplete }) => {
   const getMember = (id) => familyMembers.find(m => m.id === id);
 
   const getBackground = (assignees) => {
@@ -538,13 +591,16 @@ const EventCard = ({ event, onClick, style, familyMembers }) => {
     ? `2px dashed ${outlineColor}`
     : event.isChore ? `2px solid ${outlineColor}` : 'none';
 
+  const animClass = isNew ? 'event-drop-in' : isCelebrating ? 'event-drop-off' : '';
+
   return (
     <div
-      onClick={(e) => { e.stopPropagation(); onClick(event); }}
+      onClick={(e) => { e.stopPropagation(); if (!isCelebrating) onClick(event); }}
       role="button"
       tabIndex={0}
-      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onClick(event); }}
-      className="rounded-md px-1.5 py-0.5 cursor-pointer flex items-start gap-1 shadow-sm hover:shadow-md transition-all hover:scale-[1.02] focus:outline-none focus:ring-2 focus:ring-blue-500 overflow-hidden"
+      onKeyDown={(e) => { if (!isCelebrating && (e.key === 'Enter' || e.key === ' ')) onClick(event); }}
+      onAnimationEnd={animClass ? onAnimationComplete : undefined}
+      className={`rounded-md px-1.5 py-0.5 cursor-pointer flex items-start gap-1 shadow-sm hover:shadow-md transition-all hover:scale-[1.02] focus:outline-none focus:ring-2 focus:ring-blue-500 overflow-hidden ${animClass}`}
       style={{
         ...style,
         background,
@@ -577,7 +633,7 @@ const EventCard = ({ event, onClick, style, familyMembers }) => {
 };
 
 // All Day Event Component
-const AllDayEvent = ({ event, onClick, familyMembers }) => {
+const AllDayEvent = ({ event, onClick, familyMembers, isNew, onAnimationComplete }) => {
   const getMember = (id) => familyMembers.find(m => m.id === id);
   
   const getBackground = (assignees) => {
@@ -603,7 +659,8 @@ const AllDayEvent = ({ event, onClick, familyMembers }) => {
       role="button"
       tabIndex={0}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onClick(event); }}
-      className="rounded px-2 py-0.5 cursor-pointer shadow-sm hover:shadow-md focus:outline-none focus:ring-2 focus:ring-blue-500 overflow-hidden"
+      onAnimationEnd={isNew ? onAnimationComplete : undefined}
+      className={`rounded px-2 py-0.5 cursor-pointer shadow-sm hover:shadow-md focus:outline-none focus:ring-2 focus:ring-blue-500 overflow-hidden${isNew ? ' event-drop-in' : ''}`}
       style={{ background }}
     >
       <span
@@ -620,7 +677,7 @@ const AllDayEvent = ({ event, onClick, familyMembers }) => {
 };
 
 // Event Detail Overlay
-const EventDetailOverlay = ({ event, onClose, onUpdate, onDelete, familyMembers }) => {
+const EventDetailOverlay = ({ event, onClose, onUpdate, onDelete, onCelebrate, familyMembers }) => {
   const [isEditing, setIsEditing] = useState(false);
   const [editedEvent, setEditedEvent] = useState(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -1057,6 +1114,11 @@ const EventDetailOverlay = ({ event, onClose, onUpdate, onDelete, familyMembers 
                           : [...completions, dateStr];
 
                         onUpdate({ ...event, completions: newCompletions });
+
+                        // Trigger celebration when marking as complete (not uncompleting)
+                        if (!isCompleted && onCelebrate) {
+                          onCelebrate(event.id);
+                        }
                       }}
                       className={`w-6 h-6 rounded-full border-2 flex items-center justify-center transition-colors ${
                         (event.completions || []).includes(new Date(event.startTime).toISOString().split('T')[0])
@@ -2296,7 +2358,10 @@ export default function FamilyPlannerApp() {
   const [monthPickerOpen, setMonthPickerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(typeof window !== 'undefined' ? window.innerWidth < 640 : false);
-  
+  const [newEventIds, setNewEventIds] = useState(() => new Set());
+  const [celebratingEventId, setCelebratingEventId] = useState(null);
+  const [showConfetti, setShowConfetti] = useState(false);
+
   const calendarRef = useRef(null);
   const touchStartRef = useRef(null);
   const headerTouchRef = useRef(null);
@@ -2493,6 +2558,23 @@ export default function FamilyPlannerApp() {
     const now = new Date();
     return now.getHours() * 60 + now.getMinutes();
   };
+
+  const handleNewEvent = (eventId) => {
+    setNewEventIds(prev => new Set([...prev, eventId]));
+  };
+
+  const handleNewEventAnimDone = (eventId) => {
+    setNewEventIds(prev => { const next = new Set(prev); next.delete(eventId); return next; });
+  };
+
+  const handleCelebrate = (eventId) => {
+    setCelebratingEventId(eventId);
+    setShowConfetti(true);
+  };
+
+  const handleCelebratingAnimDone = () => {
+    setCelebratingEventId(null);
+  };
   
   const handleWeekNav = (direction) => {
     const newDate = new Date(currentDate);
@@ -2657,7 +2739,14 @@ export default function FamilyPlannerApp() {
             return (
               <div key={date.toISOString()} className="flex-1 p-1 space-y-1 border-r border-gray-200">
                 {allDayEvents.map(event => (
-                  <AllDayEvent key={event.id} event={event} onClick={setSelectedEvent} familyMembers={familyMembers} />
+                  <AllDayEvent
+                    key={event.id}
+                    event={event}
+                    onClick={setSelectedEvent}
+                    familyMembers={familyMembers}
+                    isNew={newEventIds.has(event.id)}
+                    onAnimationComplete={() => handleNewEventAnimDone(event.id)}
+                  />
                 ))}
               </div>
             );
@@ -2721,12 +2810,20 @@ export default function FamilyPlannerApp() {
                     const width = `calc((100% - 8px) / ${totalColumns})`;
                     const left = `calc(4px + (100% - 8px) / ${totalColumns} * ${column})`;
                     
+                    const isNew = newEventIds.has(event.id);
+                    const isCelebrating = celebratingEventId === event.id;
                     return (
                       <EventCard
                         key={event.id}
                         event={event}
                         onClick={setSelectedEvent}
                         familyMembers={familyMembers}
+                        isNew={isNew}
+                        isCelebrating={isCelebrating}
+                        onAnimationComplete={() => {
+                          if (isNew) handleNewEventAnimDone(event.id);
+                          if (isCelebrating) handleCelebratingAnimDone();
+                        }}
                         style={{
                           position: 'absolute',
                           top,
@@ -2762,16 +2859,23 @@ export default function FamilyPlannerApp() {
       
       {/* Dialogs */}
       {addDialogOpen && (
-        <AddEventDialog 
-          onClose={() => setAddDialogOpen(false)} 
-          onAdd={(e) => setEvents(prev => [...prev, e])}
+        <AddEventDialog
+          onClose={() => setAddDialogOpen(false)}
+          onAdd={(e) => {
+            setEvents(prev => [...prev, e]);
+            handleNewEvent(e.id);
+          }}
           selectedDate={addDialogDefaults.date || currentDate}
           familyMembers={familyMembers}
           defaultStartTime={addDialogDefaults.startTime}
           defaultEndTime={addDialogDefaults.endTime}
         />
       )}
-      
+
+      {showConfetti && (
+        <ConfettiOverlay onDone={() => setShowConfetti(false)} />
+      )}
+
       {selectedEvent && (
         <EventDetailOverlay
           event={selectedEvent}
@@ -2780,6 +2884,7 @@ export default function FamilyPlannerApp() {
             if (isAddition) {
               // Adding a new event (for edited single occurrence)
               setEvents(prev => [...prev, updated]);
+              handleNewEvent(updated.id);
             } else {
               // Updating existing event
               setEvents(prev => prev.map(e => e.id === updated.id ? updated : e));
@@ -2787,6 +2892,10 @@ export default function FamilyPlannerApp() {
             }
           }}
           onDelete={(id) => setEvents(prev => prev.filter(e => e.id !== id))}
+          onCelebrate={(eventId) => {
+            setSelectedEvent(null);
+            handleCelebrate(eventId);
+          }}
           familyMembers={familyMembers}
         />
       )}
